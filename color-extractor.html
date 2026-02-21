@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Color Extractor</title>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+body {
+  font-family: 'Segoe UI', system-ui, sans-serif;
+  background: #0f0f13;
+  color: #fff;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 48px 20px;
+}
+h1 {
+  font-size: 2rem;
+  font-weight: 700;
+  margin-bottom: 8px;
+  background: linear-gradient(135deg,#fff 0%,#888 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+.sub { color:#555; font-size:.9rem; margin-bottom:40px; }
+.input-row {
+  display:flex; gap:10px;
+  width:100%; max-width:640px; margin-bottom:32px;
+}
+input {
+  flex:1; background:#1a1a22; border:1px solid #2a2a35;
+  border-radius:12px; padding:14px 18px; color:#fff;
+  font-size:.95rem; outline:none;
+}
+input:focus { border-color:#5b5bf6; }
+input::placeholder { color:#444; }
+button {
+  background:#5b5bf6; color:#fff; border:none;
+  border-radius:12px; padding:14px 24px;
+  font-size:.95rem; font-weight:600; cursor:pointer;
+  transition:background .2s;
+}
+button:hover { background:#4a4ae0; }
+button:disabled { background:#333; cursor:not-allowed; }
+#status { font-size:.85rem; color:#555; min-height:20px; margin-bottom:28px; }
+#status.err { color:#e05b5b; }
+.dots { display:none; gap:8px; margin-bottom:32px; }
+.dots.show { display:flex; }
+.dot {
+  width:10px; height:10px; border-radius:50%; background:#5b5bf6;
+  animation: bounce 1s ease-in-out infinite;
+}
+.dot:nth-child(2){animation-delay:.2s}
+.dot:nth-child(3){animation-delay:.4s}
+@keyframes bounce{0%,100%{transform:translateY(0)}50%{transform:translateY(-10px)}}
+#results { width:100%; max-width:800px; }
+.palette-bar {
+  display:flex; height:80px; border-radius:16px;
+  overflow:hidden; margin-bottom:32px;
+  box-shadow:0 8px 40px rgba(0,0,0,.5);
+}
+.seg { cursor:pointer; transition:filter .15s; }
+.seg:hover { filter:brightness(1.15); }
+.grid {
+  display:grid;
+  grid-template-columns:repeat(auto-fill,minmax(130px,1fr));
+  gap:14px;
+}
+.card {
+  border-radius:14px; overflow:hidden;
+  background:#1a1a22; border:1px solid #2a2a35;
+  cursor:pointer; transition:transform .15s, box-shadow .15s;
+}
+.card:hover { transform:translateY(-3px); box-shadow:0 12px 30px rgba(0,0,0,.4); }
+.swatch { height:80px; position:relative; }
+.copied-overlay {
+  display:none; position:absolute; inset:0;
+  background:rgba(0,0,0,.35); align-items:center;
+  justify-content:center; font-size:.8rem; font-weight:600;
+}
+.copied-overlay.show { display:flex; }
+.info { padding:10px 12px 12px; }
+.hex { font-family:monospace; font-size:.85rem; font-weight:600; color:#fff; }
+.lbl { font-size:.72rem; color:#555; margin-top:2px; }
+.pct { font-size:.72rem; color:#444; margin-top:1px; }
+.note { margin-top:24px; font-size:.72rem; color:#333; text-align:center; line-height:1.6; }
+.toast {
+  position:fixed; bottom:30px; left:50%;
+  transform:translateX(-50%) translateY(20px);
+  background:#5b5bf6; color:#fff; padding:10px 22px;
+  border-radius:30px; font-size:.85rem;
+  opacity:0; transition:opacity .2s,transform .2s; pointer-events:none;
+}
+.toast.show { opacity:1; transform:translateX(-50%) translateY(0); }
+</style>
+</head>
+<body>
+
+<h1>🎨 Color Extractor</h1>
+<p class="sub">Discover the dominant colors of any webpage</p>
+
+<div class="input-row">
+  <input id="url" type="text" value="https://topsectorenergie.nl/" placeholder="https://example.com/" />
+  <button id="btn" onclick="analyze()">Analyze</button>
+</div>
+
+<div id="status"></div>
+<div class="dots" id="dots"><div class="dot"></div><div class="dot"></div><div class="dot"></div></div>
+<div id="results"></div>
+<div class="toast" id="toast">Copied!</div>
+
+<script>
+async function analyze() {
+  const url = document.getElementById('url').value.trim();
+  if (!url) return;
+  const target = url.startsWith('http') ? url : 'https://' + url;
+
+  const btn = document.getElementById('btn');
+  const status = document.getElementById('status');
+  const dots = document.getElementById('dots');
+  const results = document.getElementById('results');
+
+  btn.disabled = true;
+  status.className = '';
+  status.textContent = 'Claude is analyzing the page…';
+  dots.classList.add('show');
+  results.innerHTML = '';
+
+  try {
+    const res = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: 'claude-sonnet-4-20250514',
+        max_tokens: 1000,
+        tools: [{ type: 'web_search_20250305', name: 'web_search' }],
+        system: `You are a color extraction tool. Use web search to find and analyze the CSS and styling of the given website URL. Extract the most used colors.
+Return ONLY a valid JSON array (no markdown, no backticks, no explanation) of up to 20 colors, sorted by frequency:
+[{"hex":"#RRGGBB","label":"short name","pct":12.5}, ...]
+- hex must be uppercase 6-digit hex
+- pct is approximate usage percentage (all should sum to ~100)
+- Skip pure white (#FFFFFF), pure black (#000000), and near-invisible colors
+- Include brand colors, backgrounds, text colors, accents`,
+        messages: [{ role: 'user', content: `Extract the dominant colors from: ${target}` }]
+      })
+    });
+
+    const data = await res.json();
+    console.log('API response:', JSON.stringify(data, null, 2));
+
+    const block = (data.content || []).find(b => b.type === 'text');
+    if (!block) throw new Error('No text response received. Raw: ' + JSON.stringify(data));
+
+    console.log('Text block:', block.text);
+
+    let raw = block.text.trim();
+
+    // Try to extract JSON array
+    let colors = null;
+    const start = raw.indexOf('[');
+    const end = raw.lastIndexOf(']');
+    if (start !== -1 && end !== -1) {
+      try { colors = JSON.parse(raw.slice(start, end + 1)); } catch(e) {}
+    }
+
+    // Fallback: extract hex codes manually from the response
+    if (!colors || colors.length === 0) {
+      const hexMatches = [...raw.matchAll(/#([0-9A-Fa-f]{6})\b/g)];
+      if (hexMatches.length > 0) {
+        const seen = {};
+        colors = hexMatches
+          .map(m => '#' + m[1].toUpperCase())
+          .filter(h => { if (seen[h]) return false; seen[h]=true; return true; })
+          .map((h, i) => ({ hex: h, label: 'color', pct: Math.max(1, 20 - i*1.5) }));
+      }
+    }
+
+    if (!colors || colors.length === 0) throw new Error('No colors found. Raw response: ' + raw.slice(0, 200));
+
+    dots.classList.remove('show');
+    status.textContent = `Found ${colors.length} dominant colors — click any to copy`;
+    render(colors, target);
+  } catch(e) {
+    dots.classList.remove('show');
+    status.className = 'err';
+    status.textContent = '⚠ ' + e.message;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function render(colors, url) {
+  const top = colors.slice(0, 10);
+  const results = document.getElementById('results');
+
+  const segs = top.map(c =>
+    `<div class="seg" style="flex:${c.pct||1};background:${c.hex}" title="${c.hex}" onclick="copy('${c.hex}')"></div>`
+  ).join('');
+
+  const cards = colors.map(c => `
+    <div class="card" onclick="copy('${c.hex}')">
+      <div class="swatch" style="background:${c.hex}">
+        <div class="copied-overlay" id="ov_${c.hex.replace('#','')}">Copied!</div>
+      </div>
+      <div class="info">
+        <div class="hex">${c.hex.toUpperCase()}</div>
+        <div class="lbl">${c.label||''}</div>
+        <div class="pct">${(c.pct||0).toFixed(1)}% usage</div>
+      </div>
+    </div>`
+  ).join('');
+
+  results.innerHTML = `
+    <div class="palette-bar">${segs}</div>
+    <div class="grid">${cards}</div>
+    <p class="note">Colors extracted by Claude AI from ${url}<br>Click any color to copy its HEX value.</p>
+  `;
+}
+
+function copy(hex) {
+  navigator.clipboard.writeText(hex);
+  // show overlay
+  const ov = document.getElementById('ov_' + hex.replace('#',''));
+  if (ov) { ov.classList.add('show'); setTimeout(()=>ov.classList.remove('show'), 1500); }
+  // toast
+  const t = document.getElementById('toast');
+  t.textContent = 'Copied ' + hex;
+  t.classList.add('show');
+  setTimeout(()=>t.classList.remove('show'), 1800);
+}
+
+document.getElementById('url').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !document.getElementById('btn').disabled) analyze();
+});
+</script>
+</body>
+</html>
