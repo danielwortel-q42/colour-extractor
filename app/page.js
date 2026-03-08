@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useEffect, useCallback, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
@@ -101,6 +101,14 @@ function TogglePill({ value, options, onChange }) {
 
 // ── Component ─────────────────────────────────────────────────────────────────
 export default function Home() {
+  return (
+    <Suspense>
+      <HomeContent />
+    </Suspense>
+  );
+}
+
+function HomeContent() {
   const router        = useRouter();
   const searchParams  = useSearchParams();
   const containerRef  = useRef(null);
