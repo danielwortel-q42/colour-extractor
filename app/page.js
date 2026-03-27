@@ -585,10 +585,7 @@ function HomeInner() {
               : 'We need at least two colours to start checking. Add one more!'}
           </p>
           <div className="empty-hint">
-            {n === 0
-              ? <span>Add any URL (e.g., www.eidra.com) or HEX code (e.g., <code>#FF885A</code>, <code>#E5E5E5</code>) manually and press Enter.</span>
-              : <span>Add another HEX colour and press <code>Enter</code></span>
-            }
+            {n !== 0 && <span>Add another HEX colour and press <code>Enter</code></span>}
           </div>
         </div>
       )}
